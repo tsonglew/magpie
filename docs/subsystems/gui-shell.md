@@ -66,6 +66,11 @@ at once. Later openings reuse the settings and controls already loaded.
 `agent-details-ready.test.cjs` holds both responses and checks the final
 animation frame against the natural height in both engines and five languages.
 
+The expanded details fit the agent row. The changed-file summary can shorten
+to leave room for View and Disconnect. Opening View or the disconnect preview
+shows complete paths beside their change labels. Long provider names and
+launch commands wrap, and Copy puts the original command on the clipboard.
+
 ### Allowance card refreshes
 
 A card refresh applies only the requested account from the API's full

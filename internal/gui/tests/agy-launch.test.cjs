@@ -15,11 +15,12 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
-const LAUNCH = "GEMINI_API_KEY=magpie-agy GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:3425 agy --settings '/home/u/.gemini/antigravity-cli/magpie-settings.json' --model 'magpie/deepseek/pro'";
-const models = [{ value: "magpie/deepseek/pro", label: "magpie/deepseek/pro", ref: "deepseek/pro" }, { value: "model-b", label: "model-b" }];
+const model = "deepseek/inference_service_Qwen397B_A17B_PublicCloud_EnterpriseDeployment_ProductionWestEurope";
+const LAUNCH = `GEMINI_API_KEY=magpie-agy GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:3425 agy --settings '/home/u/.gemini/antigravity-cli/magpie-settings.json' --model 'magpie/${model}'`;
+const models = [{ value: "magpie/" + model, label: model, ref: model }, { value: "model-b", label: "model-b" }];
 const agent = (id, name, launch) => ({
   id, name, path: "/test/" + id, launch, wired: true, // on a magpie model (#726: a connected one is in view)
-  fields: [{ key: "model", label: "model", value: "magpie/deepseek/pro", options: models }],
+  fields: [{ key: "model", label: "model", value: "magpie/" + model, options: models }],
 });
 let typed = false;
 const state = {
@@ -149,6 +150,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(kvs[i][1], "agy" + (lang === "en" ? "in a new terminal" : "在新打开的终端中"));
           assert.equal(kvs[i + 1][0], now);
           assert(kvs[i + 1][1].startsWith(LAUNCH), kvs[i + 1][1]);
+          const command = page.locator(row("agy") + " .ag-code").filter({ hasText: LAUNCH });
+          for (const width of [868, 420]) {
+            await page.setViewportSize({ width, height: 700 });
+            const fits = await command.evaluate((c) => {
+              const edge = c.closest(".ag-v").getBoundingClientRect().right;
+              const text = document.createRange();
+              text.selectNodeContents(c);
+              return [...text.getClientRects()].every((r) => r.right <= edge + 1);
+            });
+            assert(fits, `${lang} ${width}px: the whole launch command fits in the value column`);
+          }
+          const copied = page.waitForResponse((r) => r.url().endsWith("/api/copy"));
+          await command.locator("..").getByRole("button").press("Enter");
+          await copied;
+          assert.deepEqual(copies, [LAUNCH, LAUNCH], "the wrapped command copies verbatim");
           await page.close();
         }
       } finally {

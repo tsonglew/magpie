@@ -36,13 +36,16 @@ const changes = [
       { op: "-", text: '      "api": "openai-completions",' },
     ],
   },
-  { path: "~/.pi/agent/magpie.json", removed: true },
+  { path: "~/profiles/engineering/inference_team_shared_configuration_for_release_candidates/models.json.before-magpie", removed: true },
+  { path: "~/.pi/agent/settings.json.before-magpie", removed: true },
 ];
 
 function serve(lang) {
   const state = {
     agents: [{
       id: "pi", name: "Pi", icon: "generic", wired: true, path: "~/.pi/agent/settings.json",
+      telemetry: { file: "~/.pi/agent/settings.json" },
+      models: { listed: 52, shown: 12, by: [{ name: "DeepSeekV41FlashProductionWestEuropeTeamDeploymentPrimaryFallback", n: 12 }] },
       fields: [{ key: "model", label: "model", value: "magpie/deepseek/deepseek-v4-pro", options: [{ value: "magpie/deepseek/deepseek-v4-pro", label: "DeepSeek V4 Pro", ref: "deepseek/deepseek-v4-pro" }] }],
     }],
     profiles: [], settings: { lang, theme: "light" },
@@ -83,12 +86,18 @@ const drawn = (box) => box.evaluate((b) => [...b.querySelectorAll(".ag-diff-file
 
 const LANGS = { en: ["Created", "Deleted", "value before connecting"], zh: ["新建", "删除", "接入前的值"], "zh-TW": ["新增", "刪除"], ja: ["作成", "削除"], de: ["Erstellt", "Gelöscht"] };
 
+async function checkDiffHeaders(box, where) {
+  const overflow = await box.locator(".ag-diff-path").evaluateAll((headers) =>
+    headers.filter((h) => h.scrollWidth > h.clientWidth + 1).map((h) => h.textContent));
+  assert.deepEqual(overflow, [], `${where}: each path and its change label fit inside the file header`);
+}
+
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(`${engine}: a connected agent's changes read before → now, and the way back only in Disconnect`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
     for (const [lang, [created, deleted, before]] of Object.entries(LANGS)) {
-      for (const width of [890, 420]) {
+      for (const width of [868, 601, 420]) {
         const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
         const page = await context.newPage();
         page.setDefaultTimeout(5000);
@@ -104,10 +113,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const view = row.locator(".ag-foot .ag-quiet").first();
         await view.waitFor();
         await page.waitForFunction(() => !document.querySelector('.row.agent[data-id="pi"] .ag-foot .ag-quiet').hidden);
+        // The single-line file list used to push these controls beyond
+        // the card's right edge even when the page had no side scroll.
+        await row.locator(".agent-window .window-add").waitFor();
+        const right = await row.evaluate((r) => r.getBoundingClientRect().right);
+        for (const selector of [".ag-telemetry button:last-child", ".agent-window .sess-pick", ".agent-window .window-add", ".ag-foot .ag-quiet.red"]) {
+          const end = await row.locator(selector).evaluate((b) => b.getBoundingClientRect().right);
+          assert(end <= right + 1, `${where}: ${selector} ends at ${end}, row ends at ${right}`);
+        }
+        const chip = row.locator(".ag-chip");
+        const fits = await chip.evaluate((c) => {
+          const area = c.closest(".ag-v").getBoundingClientRect();
+          const b = c.getBoundingClientRect();
+          return b.right <= area.right + 1 && c.scrollWidth <= c.clientWidth + 1 && c.scrollHeight <= c.clientHeight + 1;
+        });
+        assert(fits, `${where}: the full provider name and count fit in the model list`);
         await view.click();
         const box = row.locator(".ag-diff-box");
         await box.locator(".ag-diff-file").last().waitFor();
         const files = await drawn(box);
+        await checkDiffHeaders(box, where);
         const green = await page.evaluate(() => { const s = document.createElement("span"); s.style.color = "var(--green)"; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; });
         const red = await page.evaluate(() => { const s = document.createElement("span"); s.style.color = "var(--red)"; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; });
         const signs = (f) => f.lines.map((l) => l.op + " " + l.text.trim());
@@ -132,6 +157,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const ask = page.locator(".editor.disconnect-ask");
         await ask.locator(".ag-diff-file").last().waitFor();
         const back = await drawn(ask);
+        await checkDiffHeaders(ask, where);
         assert.deepEqual(back[0].lines.map((l) => l.op), ["↺", "−", "−", "−"], `${where}: the dialog shows what disconnecting does`);
         assert.ok(back[0].lines.slice(1).every((l) => l.struck), `${where}: the lines disconnecting takes out are struck`);
         if (before) assert.deepEqual(back[1].lines[0].tags, [before], `${where}: the value put back is tagged`);
